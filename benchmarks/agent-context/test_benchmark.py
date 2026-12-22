@@ -199,3 +199,30 @@ def test_checked_in_trial_can_be_rescored_without_a_provider(run):
     assert len(result["rows"]) == 10
     assert all(row["status"] == "passed" for row in result["rows"])
     assert all(row["metrics"]["agent_tokens"] > 0 for row in result["rows"])
+
+
+@pytest.mark.parametrize(
+    "payload,offending_key",
+    [
+        ({"singel": {"static": {"error": "timeout"}}}, "singel"),
+        ({"single": {"statci": {"error": "timeout"}}}, "statci"),
+        ({"single": {"static": {"error": "timeout"}, "statci": {"error": "timeout"}}}, "statci"),
+    ],
+)
+def test_report_rejects_unknown_archive_keys(tmp_path, payload, offending_key):
+    archive = tmp_path / "archive.json"
+    atomic_write_json(archive, payload)
+    with pytest.raises(ValueError, match=offending_key):
+        bench.report(archive)
+
+
+def test_report_accepts_partial_and_empty_archives(tmp_path):
+    archive = tmp_path / "archive.json"
+    atomic_write_json(archive, {"single": {"static": {"error": "timeout"}}, "multi": {}})
+    result = bench.report(archive)
+    assert len(result["rows"]) == 10
+    assert sum(r["status"] == "missing" for r in result["rows"]) == 9
+    rows = {(r["case"], r["arm"]): r for r in result["rows"]}
+    assert rows["single", "static"]["status"] == "timeout"
+    atomic_write_json(archive, {})
+    assert all(r["status"] == "missing" for r in bench.report(archive)["rows"])
